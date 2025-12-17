@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import MainLayout from '@/components/layout/MainLayout';
 import { useAppStore } from '@/store/useAppStore';
+import { useAuthStore } from '@/store/useAuthStore';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -23,6 +24,16 @@ import { Plus, Trash2, Edit, Settings } from 'lucide-react';
 
 export default function BenefitsConfig() {
   const { benefitCategories, updateBenefitCategory } = useAppStore();
+  const { user } = useAuthStore();
+
+  // === LÓGICA DE PERMISOS ESTRICTA ===
+  const p = user?.permissions || { create: false, read: false, update: false, delete: false };
+  const canView = p.read || p.create || p.update || p.delete;
+  const canCreate = p.create;
+  const canUpdate = p.update;
+  const canDelete = p.delete;
+  // ====================================
+
   const [searchTerm, setSearchTerm] = useState('');
   
   // Only handling items editing for simplicity as categories are fixed structure in requirement
@@ -31,7 +42,22 @@ export default function BenefitsConfig() {
   const [editingItem, setEditingItem] = useState<{id: string, name: string} | null>(null);
   const [itemName, setItemName] = useState('');
 
+  // SI NO TIENE PERMISO DE VER, RETORNA PANTALLA DE BLOQUEO
+  if (!canView) {
+    return (
+        <MainLayout>
+            <div className="flex items-center justify-center h-full text-gray-500 font-medium">
+                Acceso restringido. No tienes permisos para ver este módulo.
+            </div>
+        </MainLayout>
+    );
+  }
+
   const handleOpenDialog = (categoryId: string, item?: {id: string, name: string}) => {
+    // PROTECCIÓN DE ACCIONES
+    if (item && !canUpdate) return;
+    if (!item && !canCreate) return;
+
     setEditingCategory(categoryId);
     if (item) {
       setEditingItem(item);
@@ -67,6 +93,9 @@ export default function BenefitsConfig() {
   };
 
   const handleDelete = (categoryId: string, itemId: string) => {
+    // PROTECCIÓN DE ACCIONES
+    if (!canDelete) return;
+
     if (confirm('¿Eliminar este beneficio?')) {
       const category = benefitCategories.find(c => c.id === categoryId);
       if (!category) return;
@@ -112,25 +141,41 @@ export default function BenefitsConfig() {
                 </AccordionTrigger>
                 <AccordionContent>
                   <div className="space-y-2 pl-4 pr-2">
-                    <div className="flex justify-end mb-2">
-                      <Button size="sm" variant="outline" onClick={() => handleOpenDialog(category.id)}>
-                        <Plus className="h-3 w-3 mr-1" /> Agregar Item
-                      </Button>
-                    </div>
+                    
+                    {/* BOTÓN AGREGAR: SOLO SI PUEDE CREAR */}
+                    {canCreate && (
+                        <div className="flex justify-end mb-2">
+                        <Button size="sm" variant="outline" onClick={() => handleOpenDialog(category.id)}>
+                            <Plus className="h-3 w-3 mr-1" /> Agregar Item
+                        </Button>
+                        </div>
+                    )}
+
                     {category.items.map((item, index) => (
                       <div key={item.id} className="flex items-center justify-between p-2 bg-slate-50 rounded border group">
                         <div className="flex items-center gap-3">
                           <span className="text-slate-400 font-mono text-xs w-6">{index + 1}</span>
                           <span>{item.name}</span>
                         </div>
-                        <div className="flex gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
-                          <Button variant="ghost" size="icon" className="h-8 w-8" onClick={() => handleOpenDialog(category.id, item)}>
-                            <Edit className="h-3 w-3" />
-                          </Button>
-                          <Button variant="ghost" size="icon" className="h-8 w-8 text-red-500" onClick={() => handleDelete(category.id, item.id)}>
-                            <Trash2 className="h-3 w-3" />
-                          </Button>
-                        </div>
+                        
+                        {/* ACCIONES: SOLO SI PUEDE EDITAR O ELIMINAR */}
+                        {(canUpdate || canDelete) && (
+                            <div className="flex gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
+                            {/* BOTÓN EDITAR */}
+                            {canUpdate && (
+                                <Button variant="ghost" size="icon" className="h-8 w-8" onClick={() => handleOpenDialog(category.id, item)}>
+                                    <Edit className="h-3 w-3" />
+                                </Button>
+                            )}
+                            
+                            {/* BOTÓN ELIMINAR */}
+                            {canDelete && (
+                                <Button variant="ghost" size="icon" className="h-8 w-8 text-red-500" onClick={() => handleDelete(category.id, item.id)}>
+                                    <Trash2 className="h-3 w-3" />
+                                </Button>
+                            )}
+                            </div>
+                        )}
                       </div>
                     ))}
                   </div>

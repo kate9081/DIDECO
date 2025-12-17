@@ -1,5 +1,4 @@
 import { useState } from "react";
-// Import por defecto (sin llaves)
 import MainLayout from "@/components/layout/MainLayout"; 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -13,6 +12,7 @@ import {
 } from "@/components/ui/table";
 import { Plus, Search, Trash2, Edit, ChevronLeft, ChevronRight } from "lucide-react";
 import { useAppStore } from "@/store/useAppStore";
+import { useAuthStore } from "@/store/useAuthStore";
 import {
   Dialog,
   DialogContent,
@@ -34,6 +34,20 @@ export default function Beneficiaries() {
     clearBeneficiaries 
   } = useAppStore();
   
+  const { user } = useAuthStore();
+
+  // === LÓGICA DE PERMISOS ESTRICTA ===
+  const p = user?.permissions || { create: false, read: false, update: false, delete: false };
+  
+  // 1. Si tiene CUALQUIER permiso, puede ver el módulo.
+  const canView = p.read || p.create || p.update || p.delete;
+  
+  // 2. Permisos específicos para botones
+  const canCreate = p.create;
+  const canUpdate = p.update;
+  const canDelete = p.delete;
+  // ====================================
+
   const [searchTerm, setSearchTerm] = useState("");
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
   const [editingBeneficiary, setEditingBeneficiary] = useState<Beneficiary | null>(null);
@@ -43,22 +57,29 @@ export default function Beneficiaries() {
   const [currentPage, setCurrentPage] = useState(1);
   const itemsPerPage = 50; 
 
+  // SI NO TIENE PERMISO DE VER, RETORNA PANTALLA DE BLOQUEO
+  if (!canView) {
+    return (
+        <MainLayout>
+            <div className="flex items-center justify-center h-full text-gray-500 font-medium">
+                Acceso restringido. No tienes permisos para ver este módulo.
+            </div>
+        </MainLayout>
+    );
+  }
+
   const handleInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     setFormData({ ...formData, [e.target.name]: e.target.value });
   };
   
   // === LÓGICA DE BÚSQUEDA INTELIGENTE ===
-  // 1. Función para quitar puntos, guiones y espacios
   const cleanString = (str: string) => (str || '').replace(/[\.\-\s]/g, '').toLowerCase();
 
-  // 2. Filtro aplicando la limpieza
   const filteredBeneficiaries = beneficiaries.filter((b) => {
     const term = cleanString(searchTerm);
-    // Limpiamos el RUT guardado (ej: "12.345.678-9" -> "123456789")
     const rutClean = cleanString(b.rut);
     const nameClean = cleanString(`${b.firstName} ${b.lastName}`);
     
-    // Si el término está incluido en el RUT limpio o Nombre limpio, lo mostramos
     return rutClean.includes(term) || nameClean.includes(term);
   });
   // ========================================
@@ -74,12 +95,28 @@ export default function Beneficiaries() {
   };
 
   const handleClearAll = () => {
+    // PROTECCIÓN LÓGICA
+    if (!canDelete) return;
+
     if (confirm(`¿Estás SEGURO de eliminar todos los ${beneficiaries.length} beneficiarios? Esta acción no se puede deshacer.`)) {
       // @ts-ignore
       clearBeneficiaries(); 
       toast.success("Base de datos de beneficiarios vaciada correctamente.");
       setCurrentPage(1);
     }
+  };
+
+  const handleOpenDialog = (beneficiary?: Beneficiary) => {
+    if (beneficiary) {
+        if (!canUpdate) return; // Protección
+        setEditingBeneficiary(beneficiary);
+        setFormData(beneficiary);
+    } else {
+        if (!canCreate) return; // Protección
+        setEditingBeneficiary(null);
+        setFormData({});
+    }
+    setIsCreateModalOpen(true);
   };
 
   return (
@@ -94,7 +131,8 @@ export default function Beneficiaries() {
           </div>
           <div className="flex flex-wrap gap-2">
             
-            {beneficiaries.length > 0 && (
+            {/* BOTÓN VACIAR: SOLO SI PUEDE ELIMINAR */}
+            {canDelete && beneficiaries.length > 0 && (
               <Button 
                 variant="destructive" 
                 onClick={handleClearAll}
@@ -105,12 +143,16 @@ export default function Beneficiaries() {
               </Button>
             )}
 
-            <BulkImportButton />
-            
-            <Button onClick={() => setIsCreateModalOpen(true)} className="gap-2 bg-blue-600 hover:bg-blue-700">
-              <Plus className="h-4 w-4" />
-              Nuevo Beneficiario
-            </Button>
+            {/* BOTONES CREAR: SOLO SI PUEDE CREAR */}
+            {canCreate && (
+                <>
+                    <BulkImportButton />
+                    <Button onClick={() => handleOpenDialog()} className="gap-2 bg-blue-600 hover:bg-blue-700">
+                    <Plus className="h-4 w-4" />
+                    Nuevo Beneficiario
+                    </Button>
+                </>
+            )}
           </div>
         </div>
 
@@ -132,7 +174,8 @@ export default function Beneficiaries() {
                 <TableHead>Nombre</TableHead>
                 <TableHead>Dirección</TableHead>
                 <TableHead>Teléfono</TableHead>
-                <TableHead className="text-right">Acciones</TableHead>
+                {/* COLUMNA ACCIONES: SOLO SI PUEDE EDITAR O ELIMINAR */}
+                {(canUpdate || canDelete) && <TableHead className="text-right">Acciones</TableHead>}
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -151,33 +194,40 @@ export default function Beneficiaries() {
                         {beneficiary.address}
                     </TableCell>
                     <TableCell>{beneficiary.phone || "-"}</TableCell>
-                    <TableCell className="text-right">
-                      <div className="flex justify-end gap-2">
-                        <Button 
-                          variant="ghost" 
-                          size="icon"
-                          onClick={() => {
-                            setEditingBeneficiary(beneficiary);
-                            setFormData(beneficiary);
-                            setIsCreateModalOpen(true);
-                          }}
-                        >
-                          <Edit className="h-4 w-4 text-gray-500" />
-                        </Button>
-                        <Button 
-                          variant="ghost" 
-                          size="icon"
-                          onClick={() => {
-                            if(confirm('¿Estás seguro de eliminar este beneficiario?')) {
-                              deleteBeneficiary(beneficiary.rut);
-                              toast.success('Beneficiario eliminado');
-                            }
-                          }}
-                        >
-                          <Trash2 className="h-4 w-4 text-red-500" />
-                        </Button>
-                      </div>
-                    </TableCell>
+                    
+                    {/* BOTONES DE ACCIÓN */}
+                    {(canUpdate || canDelete) && (
+                        <TableCell className="text-right">
+                        <div className="flex justify-end gap-2">
+                            {/* BOTÓN EDITAR */}
+                            {canUpdate && (
+                                <Button 
+                                variant="ghost" 
+                                size="icon"
+                                onClick={() => handleOpenDialog(beneficiary)}
+                                >
+                                <Edit className="h-4 w-4 text-gray-500" />
+                                </Button>
+                            )}
+                            
+                            {/* BOTÓN ELIMINAR */}
+                            {canDelete && (
+                                <Button 
+                                variant="ghost" 
+                                size="icon"
+                                onClick={() => {
+                                    if(confirm('¿Estás seguro de eliminar este beneficiario?')) {
+                                    deleteBeneficiary(beneficiary.rut);
+                                    toast.success('Beneficiario eliminado');
+                                    }
+                                }}
+                                >
+                                <Trash2 className="h-4 w-4 text-red-500" />
+                                </Button>
+                            )}
+                        </div>
+                        </TableCell>
+                    )}
                   </TableRow>
                 ))
               )}

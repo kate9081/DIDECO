@@ -17,7 +17,7 @@ import {
 } from 'lucide-react';
 
 export default function MainLayout({ children }: { children: React.ReactNode }) {
-  const [isSidebarOpen, setIsSidebarOpen] = useState(false); // Cambiado a false inicial para móviles
+  const [isSidebarOpen, setIsSidebarOpen] = useState(false); 
   const location = useLocation();
   const navigate = useNavigate();
   const { user, logout } = useAuthStore();
@@ -51,11 +51,7 @@ export default function MainLayout({ children }: { children: React.ReactNode }) 
   return (
     <div className="min-h-screen bg-slate-50 flex">
       
-      {/* SIDEBAR 
-         Cambios clave aquí: 
-         1. lg:sticky lg:top-0 lg:h-screen -> Asegura que ocupe todo el alto visible y no se mueva.
-         2. flex flex-col -> Permite usar flex-1 para empujar el contenido abajo.
-      */}
+
       <aside
         className={`
           fixed inset-y-0 left-0 z-50 w-64 bg-slate-900 text-white 
@@ -91,7 +87,7 @@ export default function MainLayout({ children }: { children: React.ReactNode }) 
               <Link
                 key={item.path}
                 to={item.path}
-                onClick={() => setIsSidebarOpen(false)} // Cierra menú en móvil al hacer click
+                onClick={() => setIsSidebarOpen(false)} 
                 className={`flex items-center gap-3 px-3 py-2 rounded-md transition-colors ${
                   isActive
                     ? 'bg-blue-600 text-white'

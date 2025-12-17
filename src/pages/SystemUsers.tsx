@@ -1,6 +1,8 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
+import { useNavigate } from 'react-router-dom';
 import MainLayout from '@/components/layout/MainLayout';
 import { useAppStore } from '@/store/useAppStore';
+import { useAuthStore } from '@/store/useAuthStore'; 
 import { SystemUser } from '@/types';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -34,6 +36,22 @@ import { Plus, Trash2, Edit } from 'lucide-react';
 
 export default function SystemUsers() {
   const { systemUsers, addSystemUser, updateSystemUser, deleteSystemUser } = useAppStore();
+  const { user } = useAuthStore();
+  const navigate = useNavigate();
+
+  // === CANDADO EXCLUSIVO PARA ADMIN ===
+  const isAdmin = user?.username === 'admin' || user?.rut === 'admin';
+
+  useEffect(() => {
+    if (!isAdmin) {
+      navigate('/'); 
+      toast.error("Acceso denegado: Solo Administrador.");
+    }
+  }, [isAdmin, navigate]);
+
+  if (!isAdmin) return null;
+  // ====================================
+
   const [searchTerm, setSearchTerm] = useState('');
   const [isDialogOpen, setIsDialogOpen] = useState(false);
   const [editingItem, setEditingItem] = useState<SystemUser | null>(null);
@@ -95,7 +113,7 @@ export default function SystemUsers() {
   };
 
   const handleDelete = (rut: string) => {
-    if (rut === '11111111-1') {
+    if (rut === '11111111-1' || rut === 'admin') {
       toast.error('No se puede eliminar al administrador principal');
       return;
     }
