@@ -5,7 +5,7 @@ export interface InventoryItem {
   process: string;
   description: string; // Obs_Linea
   address: string;
-  department: string;
+  department: number;
   section: string;
   purchasePrice: number;
   internalOC: string;
@@ -15,7 +15,7 @@ export interface InventoryItem {
   stock: number;
   
   // Nuevos campos para Sincronización y Alertas
-  category?: string;       // Categoría para filtros
+  category?: number;       // Categoría para filtros
   price?: number;          // Alias de purchasePrice para compatibilidad
   criticalStock?: number;  // Para saber cuándo alertar (rojo)
 }
