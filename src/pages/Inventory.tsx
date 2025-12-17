@@ -1,6 +1,7 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useMemo } from 'react';
 import MainLayout from '@/components/layout/MainLayout';
 import { useAppStore } from '@/store/useAppStore';
+import { useAuthStore } from '@/store/useAuthStore'; // AUTH
 import { InventoryItem } from '@/types';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -34,14 +35,28 @@ import { SyncButton } from '@/components/ui/SyncButton';
 
 export default function Inventory() {
   const { inventory, addInventoryItem, updateInventoryItem, deleteInventoryItem } = useAppStore();
+  const { user } = useAuthStore();
+
+  // === LÓGICA DE PERMISOS ===
+  const p = user?.permissions || { create: false, read: false, update: false, delete: false };
   
-  // ESTADOS DE BÚSQUEDA Y FILTRO
+  // 1. Puede Ver: Si tiene CUALQUIER permiso.
+  const canView = p.read || p.create || p.update || p.delete;
+  
+  // 2. Permisos específicos
+  const canCreate = p.create;
+  const canUpdate = p.update;
+  const canDelete = p.delete;
+  // ==========================
+
+  const safeInventory = Array.isArray(inventory) ? inventory : [];
+
   const [searchTerm, setSearchTerm] = useState('');
   const [filterYear, setFilterYear] = useState<string>('all');
   
-  // ESTADOS DE PAGINACIÓN (LA SOLUCIÓN AL PANTALLAZO BLANCO)
+  // Paginación
   const [currentPage, setCurrentPage] = useState(1);
-  const itemsPerPage = 50; // Mostramos solo 50 a la vez para no colapsar
+  const itemsPerPage = 50; 
 
   const [isDialogOpen, setIsDialogOpen] = useState(false);
   const [editingItem, setEditingItem] = useState<InventoryItem | null>(null);
@@ -63,10 +78,57 @@ export default function Inventory() {
     stock: 0,
   });
 
-  // Resetear a la página 1 si buscamos algo
+  // SI NO TIENE PERMISO DE VER, PANTALLA DE BLOQUEO
+  if (!canView) {
+    return (
+        <MainLayout>
+            <div className="flex items-center justify-center h-full text-gray-500 font-medium">
+                Acceso restringido. No tienes permisos para ver el Inventario.
+            </div>
+        </MainLayout>
+    );
+  }
+
   useEffect(() => {
     setCurrentPage(1);
   }, [searchTerm, filterYear]);
+
+  // --- FILTRO ---
+  const filteredInventory = useMemo(() => {
+    return safeInventory.filter(item => {
+      if (!item) return false; 
+      
+      const code = String(item.code || '').toLowerCase();
+      const desc = String(item.description || '').toLowerCase();
+      const oc = String(item.internalOC || '').toLowerCase();
+      const term = searchTerm.toLowerCase();
+
+      const matchesSearch = 
+        code.includes(term) ||
+        desc.includes(term) ||
+        oc.includes(term);
+      
+      const matchesYear = filterYear === 'all' || (item.year && item.year.toString() === filterYear);
+
+      return matchesSearch && matchesYear;
+    });
+  }, [safeInventory, searchTerm, filterYear]);
+
+  // Paginación optimizada
+  const currentItems = useMemo(() => {
+    const startIndex = (currentPage - 1) * itemsPerPage;
+    const endIndex = startIndex + itemsPerPage;
+    return filteredInventory.slice(startIndex, endIndex);
+  }, [filteredInventory, currentPage]);
+
+  const totalPages = Math.ceil(filteredInventory.length / itemsPerPage);
+
+  const uniqueYears = useMemo(() => {
+    const years = safeInventory.map(i => i?.year).filter(Boolean);
+    return Array.from(new Set(years)).sort((a, b) => b - a);
+  }, [safeInventory]);
+
+  // --- HANDLERS ---
 
   const resetForm = () => {
     setFormData({
@@ -88,10 +150,13 @@ export default function Inventory() {
   };
 
   const handleOpenDialog = (item?: InventoryItem) => {
+    // PROTECCIÓN DE ACCIONES
     if (item) {
+      if (!canUpdate) return;
       setEditingItem(item);
       setFormData(item);
     } else {
+      if (!canCreate) return;
       resetForm();
     }
     setIsDialogOpen(true);
@@ -117,33 +182,13 @@ export default function Inventory() {
   };
 
   const handleDelete = (id: string) => {
+    if (!canDelete) return; // PROTECCIÓN
+
     if (confirm('¿Está seguro de eliminar este producto?')) {
       deleteInventoryItem(id);
       toast.success('Producto eliminado');
     }
   };
-
-  // 1. PRIMERO FILTRAMOS
-  const filteredInventory = inventory.filter(item => {
-    const matchesSearch = 
-      item.code.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      item.description.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      item.internalOC.toLowerCase().includes(searchTerm.toLowerCase());
-    
-    const matchesYear = filterYear === 'all' || item.year.toString() === filterYear;
-
-    return matchesSearch && matchesYear;
-  });
-
-  // 2. LUEGO CALCULAMOS LA PAGINACIÓN
-  const totalPages = Math.ceil(filteredInventory.length / itemsPerPage);
-  const startIndex = (currentPage - 1) * itemsPerPage;
-  const endIndex = startIndex + itemsPerPage;
-  
-  // 3. RECORTAMOS EL ARRAY (ESTO EVITA QUE SE CUELGUE LA APP)
-  const currentItems = filteredInventory.slice(startIndex, endIndex);
-
-  const uniqueYears = Array.from(new Set(inventory.map(i => i.year))).sort((a, b) => b - a);
 
   return (
     <MainLayout>
@@ -151,14 +196,21 @@ export default function Inventory() {
         <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
           <div>
             <h2 className="text-2xl font-bold tracking-tight">Mantenedor de Inventario</h2>
-            <p className="text-gray-500 text-sm mt-1">Total registros: {inventory.length}</p>
+            <p className="text-gray-500 text-sm mt-1">
+              Total registros: {safeInventory.length}
+            </p>
           </div>
           <div className="flex gap-2">
-            <SyncButton />
-            <Button onClick={() => handleOpenDialog()}>
-              <Plus className="mr-2 h-4 w-4" />
-              Nuevo
-            </Button>
+            {/* SOLO SI PUEDE CREAR SE MUESTRAN ESTOS BOTONES */}
+            {canCreate && (
+                <>
+                    <SyncButton />
+                    <Button onClick={() => handleOpenDialog()}>
+                    <Plus className="mr-2 h-4 w-4" />
+                    Nuevo
+                    </Button>
+                </>
+            )}
           </div>
         </div>
 
@@ -195,43 +247,52 @@ export default function Inventory() {
                 <TableHead>Precio</TableHead>
                 <TableHead>Stock</TableHead>
                 <TableHead>OC Interna</TableHead>
-                <TableHead className="text-right">Acciones</TableHead>
+                {/* COLUMNA ACCIONES SOLO SI TIENE PERMISOS */}
+                {(canUpdate || canDelete) && <TableHead className="text-right">Acciones</TableHead>}
               </TableRow>
             </TableHeader>
             <TableBody>
               {currentItems.length === 0 ? (
                 <TableRow>
                   <TableCell colSpan={7} className="text-center py-8 text-muted-foreground">
-                    No se encontraron productos
+                    {safeInventory.length === 0 ? "El inventario está vacío." : "No se encontraron productos con esa búsqueda."}
                   </TableCell>
                 </TableRow>
               ) : (
                 currentItems.map((item) => (
                   <TableRow key={item.id}>
-                    <TableCell className="font-medium text-xs">{item.code}</TableCell>
+                    <TableCell className="font-medium text-xs">{item.code || 'S/C'}</TableCell>
                     <TableCell className="max-w-[300px] truncate text-xs" title={item.description}>
-                        {item.description}
+                        {item.description || 'Sin descripción'}
                     </TableCell>
                     <TableCell>{item.year}</TableCell>
-                    <TableCell>${item.purchasePrice.toLocaleString('es-CL')}</TableCell>
+                    <TableCell>${(item.purchasePrice || 0).toLocaleString('es-CL')}</TableCell>
                     <TableCell>
                       <span className={`px-2 py-1 rounded-full text-xs font-semibold ${
-                        item.stock <= 5 ? 'bg-red-100 text-red-700' : 'bg-green-100 text-green-700'
+                        (item.stock || 0) <= 5 ? 'bg-red-100 text-red-700' : 'bg-green-100 text-green-700'
                       }`}>
                         {item.stock}
                       </span>
                     </TableCell>
-                    <TableCell className="text-xs">{item.internalOC}</TableCell>
-                    <TableCell className="text-right">
-                      <div className="flex justify-end gap-2">
-                        <Button variant="ghost" size="icon" onClick={() => handleOpenDialog(item)}>
-                          <Edit className="h-4 w-4" />
-                        </Button>
-                        <Button variant="ghost" size="icon" className="text-red-500 hover:text-red-600" onClick={() => handleDelete(item.id)}>
-                          <Trash2 className="h-4 w-4" />
-                        </Button>
-                      </div>
-                    </TableCell>
+                    <TableCell className="text-xs">{item.internalOC || '-'}</TableCell>
+                    
+                    {/* ACCIONES PROTEGIDAS */}
+                    {(canUpdate || canDelete) && (
+                        <TableCell className="text-right">
+                        <div className="flex justify-end gap-2">
+                            {canUpdate && (
+                                <Button variant="ghost" size="icon" onClick={() => handleOpenDialog(item)}>
+                                <Edit className="h-4 w-4" />
+                                </Button>
+                            )}
+                            {canDelete && (
+                                <Button variant="ghost" size="icon" className="text-red-500 hover:text-red-600" onClick={() => handleDelete(item.id)}>
+                                <Trash2 className="h-4 w-4" />
+                                </Button>
+                            )}
+                        </div>
+                        </TableCell>
+                    )}
                   </TableRow>
                 ))
               )}
@@ -240,9 +301,9 @@ export default function Inventory() {
         </div>
 
         {/* CONTROLES DE PAGINACIÓN */}
-        <div className="flex items-center justify-between px-2">
+        <div className="flex items-center justify-between px-2 py-4">
             <div className="text-sm text-gray-500">
-                Mostrando {startIndex + 1} a {Math.min(endIndex, filteredInventory.length)} de {filteredInventory.length} resultados
+                Página {currentPage} de {totalPages || 1}
             </div>
             <div className="flex gap-2">
                 <Button
@@ -258,7 +319,7 @@ export default function Inventory() {
                     variant="outline"
                     size="sm"
                     onClick={() => setCurrentPage(prev => Math.min(prev + 1, totalPages))}
-                    disabled={currentPage === totalPages || totalPages === 0}
+                    disabled={currentPage >= totalPages}
                 >
                     Siguiente
                     <ChevronRight className="h-4 w-4 ml-1" />
@@ -267,12 +328,13 @@ export default function Inventory() {
         </div>
 
         <Dialog open={isDialogOpen} onOpenChange={setIsDialogOpen}>
-          <DialogContent className="max-w-3xl max-h-[90vh] overflow-y-auto">
+           <DialogContent className="max-w-3xl max-h-[90vh] overflow-y-auto">
             <DialogHeader>
               <DialogTitle>{editingItem ? 'Editar Producto' : 'Nuevo Producto'}</DialogTitle>
             </DialogHeader>
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4 py-4">
-              <div className="space-y-2">
+               {/* FORMULARIO */}
+               <div className="space-y-2">
                 <Label>Código</Label>
                 <Input value={formData.code} onChange={e => setFormData({...formData, code: e.target.value})} />
               </div>

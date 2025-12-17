@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import MainLayout from '@/components/layout/MainLayout';
 import { useAppStore } from '@/store/useAppStore';
-import { useAuthStore } from '@/store/useAuthStore'; // AUTH
+import { useAuthStore } from '@/store/useAuthStore'; // Importar Auth
 import { AidRecord, Beneficiary } from '@/types';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -54,15 +54,15 @@ export default function AidDelivery() {
   
   const { user } = useAuthStore();
 
-  // === LÓGICA DE PERMISOS ESTRICTA ===
+  // === LÓGICA DE PERMISOS ===
   const p = user?.permissions || { create: false, read: false, update: false, delete: false };
   
-  // 1. Si tiene CUALQUIER permiso, puede ver el módulo.
+  // 1. Puede Ver: Si tiene CUALQUIER permiso.
   const canView = p.read || p.create || p.update || p.delete;
   
-  // 2. Solo si tiene permiso de CREAR puede operar este formulario.
+  // 2. Puede Crear: Solo si el permiso create es true.
   const canCreate = p.create;
-  // ====================================
+  // ==========================
 
   const [searchRut, setSearchRut] = useState('');
   const [selectedBeneficiary, setSelectedBeneficiary] = useState<Beneficiary | null>(null);
@@ -75,7 +75,7 @@ export default function AidDelivery() {
   const [observations, setObservations] = useState('');
   const [receiverName, setReceiverName] = useState('');
   
-  // NUEVO: Estado para el nombre corregido del beneficiario
+  // Estado para el nombre corregido del beneficiario
   const [beneficiaryDisplayName, setBeneficiaryDisplayName] = useState('');
 
   // CARRITO
@@ -104,10 +104,6 @@ export default function AidDelivery() {
   const cleanRut = (rut: string) => rut.replace(/[\.\-\s]/g, '').toLowerCase();
 
   const handleSearchBeneficiary = () => {
-    // Si no puede crear, tampoco debería estar buscando para llenar datos
-    // Aunque podríamos dejarle buscar para ver datos, lo común es bloquear todo el proceso.
-    if (!canCreate) return;
-
     const term = cleanRut(searchRut);
     const found = beneficiaries.find(b => cleanRut(b.rut) === term);
     
@@ -147,7 +143,6 @@ export default function AidDelivery() {
   };
 
   const handleAddItem = () => {
-    // BLOQUEO DE SEGURIDAD
     if (!canCreate) {
         toast.error("No tienes permisos para agregar productos.");
         return;
@@ -183,13 +178,11 @@ export default function AidDelivery() {
   };
 
   const handleRemoveItem = (id: string) => {
-    // SOLO EL QUE CREA PUEDE BORRAR DEL CARRITO
     if (!canCreate) return;
     setAddedItems(addedItems.filter(i => i.id !== id));
   };
 
   const handleFinalSubmit = () => {
-    // BLOQUEO DE SEGURIDAD
     if (!canCreate) {
         toast.error("No tienes permisos para registrar ayudas.");
         return;
@@ -217,7 +210,9 @@ export default function AidDelivery() {
       id: crypto.randomUUID(),
       folio: (aidRecords.length + 1001).toString(),
       beneficiaryRut: selectedBeneficiary.rut,
+      
       beneficiaryName: finalBeneficiaryName, 
+      
       date: deliveryDate,
       aidType: mainCategory,
       observations: observations,
@@ -258,8 +253,6 @@ export default function AidDelivery() {
       <div className="max-w-6xl mx-auto space-y-6">
         <div className="flex justify-between items-center">
             <h2 className="text-2xl font-bold tracking-tight">Gestión de Entrega de Ayudas</h2>
-            
-            {/* INDICADOR VISUAL SI ES SOLO LECTURA */}
             {!canCreate && (
                 <span className="text-amber-600 font-bold bg-amber-50 px-3 py-1 rounded border border-amber-200 text-sm">
                     MODO LECTURA (Sin permisos para crear)
@@ -283,9 +276,8 @@ export default function AidDelivery() {
                     value={searchRut} 
                     onChange={e => setSearchRut(e.target.value)} 
                     onKeyDown={e => e.key === 'Enter' && handleSearchBeneficiary()}
-                    disabled={!canCreate} // BLOQUEADO
                   />
-                  <Button size="icon" onClick={handleSearchBeneficiary} disabled={!canCreate}>
+                  <Button size="icon" onClick={handleSearchBeneficiary}>
                     <Search className="h-4 w-4" />
                   </Button>
                 </div>
@@ -297,7 +289,7 @@ export default function AidDelivery() {
                       value={beneficiaryDisplayName} 
                       onChange={e => setBeneficiaryDisplayName(e.target.value)} 
                       className="font-bold border-green-200 bg-green-50"
-                      disabled={!canCreate} // BLOQUEADO
+                      disabled={!canCreate} // Bloqueado si no puede crear
                     />
                     <p className="text-xs text-green-700 ml-1">RUT: {selectedBeneficiary.rut}</p>
                     <p className="text-xs text-green-600 ml-1">{selectedBeneficiary.address}</p>
@@ -317,7 +309,7 @@ export default function AidDelivery() {
                         type="date" 
                         value={deliveryDate} 
                         onChange={e => setDeliveryDate(e.target.value)} 
-                        disabled={!canCreate} // BLOQUEADO
+                        disabled={!canCreate} // Bloqueado
                     />
                  </div>
                  <div className="space-y-2">
@@ -326,7 +318,7 @@ export default function AidDelivery() {
                         value={receiverName} 
                         onChange={e => setReceiverName(e.target.value)} 
                         placeholder="Edite si retira otra persona"
-                        disabled={!canCreate} // BLOQUEADO
+                        disabled={!canCreate} // Bloqueado
                     />
                  </div>
                  <div className="space-y-2">
@@ -336,13 +328,13 @@ export default function AidDelivery() {
                       value={observations}
                       onChange={e => setObservations(e.target.value)}
                       rows={4}
-                      disabled={!canCreate} // BLOQUEADO
+                      disabled={!canCreate} // Bloqueado
                     />
                  </div>
                  <Button 
                     className="w-full bg-blue-600 hover:bg-blue-700" 
                     size="lg"
-                    disabled={!selectedBeneficiary || addedItems.length === 0 || !canCreate} // BLOQUEADO
+                    disabled={!selectedBeneficiary || addedItems.length === 0 || !canCreate} // Bloqueado
                     onClick={handleFinalSubmit}
                  >
                     <ShoppingCart className="mr-2 h-5 w-5" />
@@ -366,7 +358,7 @@ export default function AidDelivery() {
                     <Select 
                       value={tempForm.category} 
                       onValueChange={val => setTempForm({...tempForm, category: val, product: ''})}
-                      disabled={!canCreate} // BLOQUEADO
+                      disabled={!canCreate} // Bloqueado
                     >
                       <SelectTrigger className="bg-white">
                         <SelectValue placeholder="Seleccione..." />
@@ -384,7 +376,7 @@ export default function AidDelivery() {
                     <Select 
                       value={tempForm.product} 
                       onValueChange={handleProductChange}
-                      disabled={!tempForm.category || !canCreate} // BLOQUEADO
+                      disabled={!tempForm.category || !canCreate} // Bloqueado
                     >
                       <SelectTrigger className="bg-white">
                         <SelectValue placeholder="Seleccione..." />
@@ -405,7 +397,7 @@ export default function AidDelivery() {
                         type="number" min="1" className="bg-white" 
                         value={tempForm.quantity} 
                         onChange={e => setTempForm({...tempForm, quantity: parseInt(e.target.value) || 1})} 
-                        disabled={!canCreate} // BLOQUEADO
+                        disabled={!canCreate} // Bloqueado
                       />
                     </div>
                     <div className="space-y-2">
@@ -414,7 +406,7 @@ export default function AidDelivery() {
                         type="number" className="bg-white" 
                         value={tempForm.value} 
                         onChange={e => setTempForm({...tempForm, value: parseInt(e.target.value) || 0})} 
-                        disabled={!canCreate} // BLOQUEADO
+                        disabled={!canCreate} // Bloqueado
                       />
                     </div>
                     <div className="space-y-2">
@@ -424,7 +416,7 @@ export default function AidDelivery() {
                         placeholder="Ej: N° 38, Marca X..." 
                         value={tempForm.detail} 
                         onChange={e => setTempForm({...tempForm, detail: e.target.value})} 
-                        disabled={!canCreate} // BLOQUEADO
+                        disabled={!canCreate} // Bloqueado
                       />
                     </div>
                 </div>
@@ -434,7 +426,7 @@ export default function AidDelivery() {
                     variant="secondary" 
                     onClick={handleAddItem} 
                     className="gap-2 border bg-white hover:bg-slate-100"
-                    disabled={!canCreate} // BLOQUEADO
+                    disabled={!canCreate} // Bloqueado
                    >
                      <Plus className="h-4 w-4" /> Agregar a la Lista
                    </Button>
@@ -474,7 +466,7 @@ export default function AidDelivery() {
                            <TableCell className="text-right">${item.value.toLocaleString('es-CL')}</TableCell>
                            <TableCell className="text-right font-bold">${(item.value * item.quantity).toLocaleString('es-CL')}</TableCell>
                            <TableCell>
-                             {/* SOLO SI PUEDE CREAR PUEDE BORRAR DEL CARRITO */}
+                             {/* Botón eliminar del carrito solo si puede crear */}
                              {canCreate && (
                                 <Button variant="ghost" size="icon" onClick={() => handleRemoveItem(item.id)} className="text-red-500 hover:bg-red-50">
                                     <Trash2 className="h-4 w-4" />

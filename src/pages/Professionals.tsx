@@ -1,7 +1,8 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
+import { useNavigate } from 'react-router-dom';
 import MainLayout from '@/components/layout/MainLayout';
 import { useAppStore } from '@/store/useAppStore';
-import { useAuthStore } from '@/store/useAuthStore'; // <--- IMPORTANTE: Para leer permisos
+import { useAuthStore } from '@/store/useAuthStore'; // AUTH
 import { Professional } from '@/types';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -30,17 +31,25 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { toast } from 'sonner';
-import { Plus, Trash2, Edit, ShieldAlert } from 'lucide-react';
+import { Plus, Trash2, Edit } from 'lucide-react';
 
 export default function Professionals() {
   const { professionals, addProfessional, updateProfessional, deleteProfessional } = useAppStore();
-  const { user } = useAuthStore(); // <--- Obtenemos el usuario logueado
+  const { user } = useAuthStore();
+  const navigate = useNavigate();
 
-  // --- DEFINICIÓN DE PERMISOS ---
-  // Si no hay usuario, asumimos falso.
-  const canCreate = user?.permissions?.create || false;
-  const canUpdate = user?.permissions?.update || false;
-  const canDelete = user?.permissions?.delete || false;
+  // === CANDADO DE SEGURIDAD EXCLUSIVO PARA ADMIN ===
+  const isAdmin = user?.username === 'admin' || user?.rut === 'admin';
+
+  useEffect(() => {
+    if (!isAdmin) {
+        toast.error("Acceso denegado: Solo Administrador.");
+        navigate('/'); // Expulsado
+    }
+  }, [isAdmin, navigate]);
+
+  if (!isAdmin) return null;
+  // =================================================
 
   const [searchTerm, setSearchTerm] = useState('');
   const [isDialogOpen, setIsDialogOpen] = useState(false);
@@ -72,19 +81,9 @@ export default function Professionals() {
 
   const handleOpenDialog = (prof?: Professional) => {
     if (prof) {
-      // Si intenta editar pero no tiene permiso, bloqueamos (doble seguridad)
-      if (!canUpdate) {
-        toast.error("No tienes permisos para editar.");
-        return;
-      }
       setEditingId(prof.rut);
       setFormData(prof);
     } else {
-      // Si intenta crear pero no tiene permiso, bloqueamos
-      if (!canCreate) {
-        toast.error("No tienes permisos para crear.");
-        return;
-      }
       resetForm();
     }
     setIsDialogOpen(true);
@@ -114,10 +113,6 @@ export default function Professionals() {
   };
 
   const handleDelete = (rut: string) => {
-    if (!canDelete) {
-        toast.error("No tienes permisos para eliminar.");
-        return;
-    }
     if (confirm('¿Está seguro de eliminar este profesional?')) {
       deleteProfessional(rut);
       toast.success('Profesional eliminado');
@@ -140,14 +135,10 @@ export default function Professionals() {
               Administración del equipo de DIDECO.
             </p>
           </div>
-          
-          {/* SEGURIDAD: Solo mostramos el botón si tiene permiso de CREAR */}
-          {canCreate && (
-            <Button onClick={() => handleOpenDialog()}>
-                <Plus className="mr-2 h-4 w-4" />
-                Nuevo Profesional
-            </Button>
-          )}
+          <Button onClick={() => handleOpenDialog()}>
+            <Plus className="mr-2 h-4 w-4" />
+            Nuevo Profesional
+          </Button>
         </div>
 
         <div className="flex items-center bg-white p-4 rounded-lg border shadow-sm">
@@ -167,8 +158,7 @@ export default function Professionals() {
                 <TableHead>Cargo</TableHead>
                 <TableHead>Contacto</TableHead>
                 <TableHead>Estado</TableHead>
-                {/* Solo mostramos la columna acciones si puede editar o borrar */}
-                {(canUpdate || canDelete) && <TableHead className="text-right">Acciones</TableHead>}
+                <TableHead className="text-right">Acciones</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -197,33 +187,16 @@ export default function Professionals() {
                         {prof.status === 'Active' ? 'Activo' : 'Inactivo'}
                       </span>
                     </TableCell>
-                    
-                    {/* SEGURIDAD: Lógica para mostrar botones */}
-                    {(canUpdate || canDelete) && (
-                        <TableCell className="text-right">
-                        <div className="flex justify-end gap-2">
-                            
-                            {/* Botón EDITAR */}
-                            {canUpdate ? (
-                                <Button variant="ghost" size="icon" onClick={() => handleOpenDialog(prof)}>
-                                <Edit className="h-4 w-4 text-blue-600" />
-                                </Button>
-                            ) : (
-                                // Opcional: Mostrar un candado o nada
-                                <div className="w-8"></div> 
-                            )}
-
-                            {/* Botón ELIMINAR */}
-                            {canDelete ? (
-                                <Button variant="ghost" size="icon" className="text-red-500 hover:text-red-600" onClick={() => handleDelete(prof.rut)}>
-                                <Trash2 className="h-4 w-4" />
-                                </Button>
-                            ) : (
-                                <div className="w-8"></div>
-                            )}
-                        </div>
-                        </TableCell>
-                    )}
+                    <TableCell className="text-right">
+                      <div className="flex justify-end gap-2">
+                        <Button variant="ghost" size="icon" onClick={() => handleOpenDialog(prof)}>
+                          <Edit className="h-4 w-4 text-blue-600" />
+                        </Button>
+                        <Button variant="ghost" size="icon" className="text-red-500 hover:text-red-600" onClick={() => handleDelete(prof.rut)}>
+                          <Trash2 className="h-4 w-4" />
+                        </Button>
+                      </div>
+                    </TableCell>
                   </TableRow>
                 ))
               )}
@@ -231,7 +204,6 @@ export default function Professionals() {
           </Table>
         </div>
 
-        {/* El Modal también está protegido internamente por las funciones handleSave */}
         <Dialog open={isDialogOpen} onOpenChange={setIsDialogOpen}>
           <DialogContent>
             <DialogHeader>
@@ -243,7 +215,7 @@ export default function Professionals() {
                 <Input 
                     value={formData.rut} 
                     onChange={e => setFormData({...formData, rut: e.target.value})} 
-                    disabled={!!editingId} // No se puede cambiar el RUT al editar
+                    disabled={!!editingId} 
                 />
               </div>
               <div className="grid grid-cols-2 gap-4">

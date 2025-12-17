@@ -1,105 +1,94 @@
-import { app, BrowserWindow } from 'electron';
+import { app, BrowserWindow, ipcMain } from 'electron';
 import path from 'path';
 import { fileURLToPath } from 'url';
-import express from 'express';
-import sql from 'mssql';
-import cors from 'cors';
+import nodemailer from 'nodemailer'; 
 
-// ---------------------------------------------------------
-// 1. CONFIGURACIÓN DEL SERVIDOR SQL (El Puente)
-// ---------------------------------------------------------
-const expressApp = express();
-expressApp.use(cors());
+// SILENCIAR ADVERTENCIAS DE SEGURIDAD EN CONSOLA
+process.env.ELECTRON_DISABLE_SECURITY_WARNINGS = 'true';
 
-// Tus credenciales de SQL Server
-const dbConfig = {
-    user: 'dideco',
-    password: 'App_Dideco_25',
-    server: '192.168.2.12',
-    database: 'Adquisiciones',
-    options: {
-        encrypt: false, // Importante para redes locales
-        trustServerCertificate: true
-    }
-};
-
-// Esta es la ruta que tu botón de React llamará
-expressApp.get('/api/sincronizar', async (req, res) => {
-    try {
-        console.log("Iniciando conexión a SQL Server...");
-        let pool = await sql.connect(dbConfig);
-        
-        // Tu consulta SQL original (copiada de tu Python)
-        const query = `
-            SELECT
-                DS.[Codigo_Producto], DS.[Ano_Proceso], DS.[Obs_Linea],
-                DS.[Codigo_Direccion], DS.[Codigo_Departamento], DS.[Codigo_Seccion],
-                DS.[Precio_Compra], DS.[Numero_Orden_Compra], DS.[Cantidad],
-                OCS.[Numero_Orden_Compra_Chile_Compras], OCS.[Fecha_Subida]
-            FROM [Adquisiciones].[dbo].[Detalle_Salida] AS DS
-            INNER JOIN [Adquisiciones].[dbo].[Ordenes_Compras_Subidas_Spoke] AS OCS 
-                ON DS.[Numero_Orden_Compra] = OCS.[Numero_Orden_Compra];
-        `;
-
-        const result = await pool.request().query(query);
-        
-        // Convertimos los datos al formato que usa tu App
-        const items = result.recordset.map(row => ({
-            id: String(row.Codigo_Producto || Math.random()),
-            name: row.Obs_Linea || 'Sin Descripción',
-            category: `Depto: ${row.Codigo_Departamento}`,
-            quantity: parseInt(row.Cantidad || 0),
-            price: parseInt(row.Precio_Compra || 0),
-            criticalStock: 5,
-            description: `OC: ${row.Numero_Orden_Compra} / ChileCompra: ${row.Numero_Orden_Compra_Chile_Compras}`,
-            purchaseDate: row.Fecha_Subida
-        }));
-
-        console.log(`Encontrados ${items.length} registros.`);
-        res.json({ success: true, data: items });
-        pool.close();
-
-    } catch (err) {
-        console.error("Error SQL:", err);
-        res.status(500).json({ success: false, error: err.message });
-    }
-});
-
-// Iniciamos este servidor interno en el puerto 3001
-const SERVER_PORT = 3001;
-expressApp.listen(SERVER_PORT, () => {
-    console.log(`Servidor SQL interno listo en puerto ${SERVER_PORT}`);
-});
-
-// ---------------------------------------------------------
-// 2. CONFIGURACIÓN DE LA VENTANA (Electron)
-// ---------------------------------------------------------
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
-let mainWindow;
-
 function createWindow() {
-  mainWindow = new BrowserWindow({
-    width: 1280,
+  const win = new BrowserWindow({
+    width: 1200,
     height: 800,
-    title: "Sistema DIDECO",
     webPreferences: {
       nodeIntegration: true,
-      contextIsolation: false,
+      contextIsolation: false, // Necesario para require('electron') en el front
+      webSecurity: false,      // IMPORTANTE: Permite cargar recursos locales y evita errores CORS
+      allowRunningInsecureContent: true 
     },
   });
 
-  // En desarrollo carga la URL de Vite, en producción carga el archivo construido
-  if (process.env.NODE_ENV === 'development') {
-    mainWindow.loadURL('http://localhost:5173');
+  // === CORRECCIÓN DE PANTALLA BLANCA ===
+  // Detectamos si estamos en desarrollo comprobando la variable de entorno NODE_ENV
+  // o si existe VITE_DEV_SERVER_URL.
+  const isDev = process.env.NODE_ENV === 'development' || process.env.VITE_DEV_SERVER_URL;
+
+  if (isDev) {
+    // En desarrollo, cargamos la URL de Vite (normalmente puerto 5173)
+    console.log("Modo Desarrollo detectado: Cargando http://localhost:5173");
+    win.loadURL('http://localhost:5173');
+    // Opcional: Abrir las herramientas de desarrollo automáticamente
+    // win.webContents.openDevTools();
   } else {
-    mainWindow.loadFile(path.join(__dirname, '../dist/index.html'));
+    // En producción, cargamos el archivo compilado
+    console.log("Modo Producción: Cargando archivo local");
+    win.loadFile(path.join(__dirname, '../dist/index.html'));
   }
 }
 
-app.whenReady().then(createWindow);
+app.whenReady().then(() => {
+  createWindow();
+
+  app.on('activate', () => {
+    if (BrowserWindow.getAllWindows().length === 0) {
+      createWindow();
+    }
+  });
+});
 
 app.on('window-all-closed', () => {
-  if (process.platform !== 'darwin') app.quit();
+  if (process.platform !== 'darwin') {
+    app.quit();
+  }
+});
+
+// === LÓGICA DE ENVÍO DE CORREO (Backend Electron) ===
+ipcMain.handle('send-email', async (event, { to, subject, text }) => {
+  console.log("Procesando envío de correo a:", to);
+
+  // Configuración del transporte Gmail
+  const transporter = nodemailer.createTransport({
+    service: 'gmail',
+    auth: {
+      user: 'informatica@munisanpedro.cl',
+      pass: 'yywg jhdy pkvp ytus' 
+    }
+  });
+
+  const mailOptions = {
+    from: '"Soporte DIDECO" <informatica@munisanpedro.cl>',
+    to: to,
+    subject: subject,
+    text: text,
+    html: `
+      <div style="font-family: Arial, sans-serif; padding: 20px; color: #333; border: 1px solid #ddd; border-radius: 5px;">
+        <h2 style="color: #2563EB; margin-top: 0;">Sistema DIDECO</h2>
+        <p style="white-space: pre-line; font-size: 14px;">${text}</p>
+        <hr style="border: 0; border-top: 1px solid #eee; margin: 20px 0;">
+        <p style="font-size: 11px; color: #888;">Este es un mensaje automático, por favor no responder.</p>
+      </div>
+    `
+  };
+
+  try {
+    const info = await transporter.sendMail(mailOptions);
+    console.log('Correo enviado exitosamente:', info.response);
+    return { success: true };
+  } catch (error) {
+    console.error('Error enviando correo:', error);
+    return { success: false, error: error.message };
+  }
 });

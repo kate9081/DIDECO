@@ -45,6 +45,7 @@ export interface SystemUser {
   status: 'Active' | 'Inactive';
   username: string;
   password: string; // En una app real esto iría hasheado
+  email: string; // <--- CAMPO AGREGADO
   permissions: SystemUserPermissions;
 }
 
@@ -107,4 +108,3 @@ export interface AidRecord {
   categoryId?: string;
   itemId?: string;
 }
-

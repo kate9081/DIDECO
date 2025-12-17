@@ -61,6 +61,7 @@ export default function SystemUsers() {
     firstName: '',
     lastName: '',
     position: '',
+    email: '', // <--- INICIALIZADO
     status: 'Active',
     username: '',
     password: '',
@@ -73,6 +74,7 @@ export default function SystemUsers() {
       firstName: '',
       lastName: '',
       position: '',
+      email: '', // <--- RESET
       status: 'Active',
       username: '',
       password: '',
@@ -92,8 +94,9 @@ export default function SystemUsers() {
   };
 
   const handleSave = () => {
-    if (!formData.rut || !formData.username || !formData.password) {
-      toast.error('RUT, Usuario y Contraseña son obligatorios');
+    // Validar que el email no esté vacío
+    if (!formData.rut || !formData.username || !formData.password || !formData.email) {
+      toast.error('RUT, Usuario, Email y Contraseña son obligatorios');
       return;
     }
 
@@ -154,6 +157,7 @@ export default function SystemUsers() {
               <TableRow>
                 <TableHead>RUT</TableHead>
                 <TableHead>Usuario</TableHead>
+                <TableHead>Email</TableHead> {/* <--- COLUMNA EMAIL */}
                 <TableHead>Nombre Completo</TableHead>
                 <TableHead>Cargo</TableHead>
                 <TableHead>Permisos</TableHead>
@@ -164,7 +168,7 @@ export default function SystemUsers() {
             <TableBody>
               {filteredData.length === 0 ? (
                 <TableRow>
-                  <TableCell colSpan={7} className="text-center py-8 text-muted-foreground">
+                  <TableCell colSpan={8} className="text-center py-8 text-muted-foreground">
                     No se encontraron usuarios
                   </TableCell>
                 </TableRow>
@@ -173,6 +177,7 @@ export default function SystemUsers() {
                   <TableRow key={item.rut}>
                     <TableCell className="font-medium">{item.rut}</TableCell>
                     <TableCell>{item.username}</TableCell>
+                    <TableCell>{item.email}</TableCell> {/* <--- DATO EMAIL */}
                     <TableCell>{item.firstName} {item.lastName}</TableCell>
                     <TableCell>{item.position}</TableCell>
                     <TableCell>
@@ -223,6 +228,13 @@ export default function SystemUsers() {
                   <Input value={formData.username} onChange={e => setFormData({...formData, username: e.target.value})} />
                 </div>
               </div>
+              
+              {/* <--- INPUT EMAIL AGREGADO */}
+              <div className="space-y-2">
+                <Label>Correo Electrónico</Label>
+                <Input type="email" value={formData.email} onChange={e => setFormData({...formData, email: e.target.value})} placeholder="ejemplo@munisanpedro.cl" />
+              </div>
+
               <div className="space-y-2">
                 <Label>Contraseña</Label>
                 <Input type="password" value={formData.password} onChange={e => setFormData({...formData, password: e.target.value})} />
