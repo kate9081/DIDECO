@@ -5,76 +5,63 @@ import express from 'express';
 import sql from 'mssql';
 import cors from 'cors';
 import nodemailer from 'nodemailer';
+import crypto from 'crypto';
 
-// Silenciar advertencias de seguridad en la consola
 process.env.ELECTRON_DISABLE_SECURITY_WARNINGS = 'true';
 
-// ---------------------------------------------------------
-// 1. CONFIGURACIÓN DEL SERVIDOR SQL (API Local)
-// ---------------------------------------------------------
 const expressApp = express();
 expressApp.use(cors());
 
-// Credenciales SQL Server
 const dbConfig = {
     user: 'dideco',
     password: 'App_Dideco_25',
     server: '192.168.2.12',
     database: 'Adquisiciones',
-    options: {
-        encrypt: false,
-        trustServerCertificate: true
-    }
+    options: { encrypt: false, trustServerCertificate: true }
 };
 
 expressApp.get('/api/sincronizar', async (req, res) => {
     let pool;
     try {
-        console.log("Iniciando conexión a SQL Server...");
+        console.log("--> Conectando a SQL...");
         pool = await sql.connect(dbConfig);
-        
         const request = pool.request();
 
-        // Detectar si el usuario canceló la petición (Botón Detener)
         req.on('close', () => {
-            console.log("Conexión interrumpida por el cliente. Cancelando consulta SQL...");
+            console.log("Cancelado.");
             request.cancel();
         });
 
-        // --- LÓGICA DE FILTRO POR INPUT MANUAL ---
-        const deptInput = req.query.dept; // Recibe lo que escribiste en el Input
-        console.log(`Solicitud recibida. Filtro Input: "${deptInput}"`);
+        const { year, oc } = req.query;
+        console.log(`--> Filtros: Año=[${year}], OC=[${oc}]`);
 
-        let whereClause = "";
+        // 1. REGLA OBLIGATORIA: Solo Departamentos 4 y 24
+        let whereConditions = ["DS.[Codigo_Departamento] IN (4, 24)"];
 
-        // Si el usuario escribió algo y es un número válido
-        if (deptInput && deptInput.trim() !== '') {
-             const deptNum = parseInt(deptInput);
-             if (!isNaN(deptNum)) {
-                 // Filtro exacto por el número escrito
-                 whereClause = `WHERE DS.[Codigo_Departamento] = ${deptNum}`;
-             } else {
-                 // Si escribió texto que no es número, por seguridad usamos el default
-                 whereClause = "WHERE DS.[Codigo_Departamento] IN (4, 24)";
-             }
-        } else {
-             // Si el input está vacío, usamos la regla por defecto (4 y 24)
-             whereClause = "WHERE DS.[Codigo_Departamento] IN (4, 24)";
+        // 2. Filtro Año
+        if (year && year !== 'all') {
+            const yearNum = parseInt(year);
+            if (!isNaN(yearNum)) {
+                whereConditions.push(`DS.[Ano_Proceso] = ${yearNum}`);
+            }
+        } 
+        
+        // 3. Filtro Orden de Compra (ARREGLADO)
+        if (oc && oc.trim() !== '') {
+            const cleanOC = oc.replace(/['";]/g, ''); 
+            // Busca en la tabla principal O en la tabla secundaria
+            whereConditions.push(`(DS.[Numero_Orden_Compra] LIKE '%${cleanOC}%' OR OCS.[Numero_Orden_Compra_Chile_Compras] LIKE '%${cleanOC}%')`);
         }
 
+        const whereClause = "WHERE " + whereConditions.join(" AND ");
+        
+        // CORRECCIÓN: INNER JOIN para traer solo los 283 registros válidos/cruzados
         const query = `
             SELECT
-                DS.[Codigo_Producto],
-                DS.[Ano_Proceso],
-                DS.[Obs_Linea],
-                DS.[Codigo_Direccion],
-                DS.[Codigo_Departamento],
-                DS.[Codigo_Seccion],
-                DS.[Precio_Compra],
-                DS.[Numero_Orden_Compra],
-                DS.[Cantidad],
-                OCS.[Numero_Orden_Compra_Chile_Compras],
-                OCS.[Fecha_Subida]
+                DS.[Codigo_Producto], DS.[Ano_Proceso], DS.[Obs_Linea],
+                DS.[Codigo_Direccion], DS.[Codigo_Departamento], DS.[Codigo_Seccion],
+                DS.[Precio_Compra], DS.[Numero_Orden_Compra], DS.[Cantidad],
+                OCS.[Numero_Orden_Compra_Chile_Compras], OCS.[Fecha_Subida]
             FROM [Adquisiciones].[dbo].[Detalle_Salida] AS DS
             INNER JOIN [Adquisiciones].[dbo].[Ordenes_Compras_Subidas_Spoke] AS OCS
                 ON DS.[Numero_Orden_Compra] = OCS.[Numero_Orden_Compra]
@@ -83,15 +70,11 @@ expressApp.get('/api/sincronizar', async (req, res) => {
 
         const result = await request.query(query);
         
-        // Mapeo de datos para el Frontend
         const items = result.recordset.map(row => ({
-            id: String(row.Codigo_Producto || Math.random()),
+            id: crypto.randomUUID(),
+            code: String(row.Codigo_Producto || ''),
             name: row.Obs_Linea || 'Sin Descripción',
-            
-            // Enviamos SOLO EL NÚMERO (Raw Data)
-            // Esto es crucial para que el filtro exacto funcione en el frontend
-            category: row.Codigo_Departamento, 
-            
+            category: String(row.Codigo_Departamento),
             quantity: parseInt(row.Cantidad || 0),
             price: parseInt(row.Precio_Compra || 0),
             criticalStock: 5,
@@ -99,17 +82,15 @@ expressApp.get('/api/sincronizar', async (req, res) => {
             purchaseDate: row.Fecha_Subida
         }));
 
-        console.log(`Enviando ${items.length} registros (Filtro aplicado: ${deptInput || 'Default'}).`);
+        console.log(`--> Enviando ${items.length} registros.`);
         res.json({ success: true, data: items });
 
     } catch (err) {
         if (err.code === 'ECANCEL') {
-            console.log("Consulta SQL cancelada por el usuario.");
+            console.log("Consulta cancelada.");
         } else {
             console.error("Error SQL:", err);
-            if (!res.headersSent) {
-                res.status(500).json({ success: false, error: err.message });
-            }
+            if (!res.headersSent) res.status(500).json({ success: false, error: err.message });
         }
     } finally {
         if (pool) pool.close();
@@ -117,65 +98,34 @@ expressApp.get('/api/sincronizar', async (req, res) => {
 });
 
 const SERVER_PORT = 3001;
-expressApp.listen(SERVER_PORT, () => {
-    console.log(`Servidor SQL interno listo en puerto ${SERVER_PORT}`);
-});
+expressApp.listen(SERVER_PORT, () => console.log(`API SQL lista en puerto ${SERVER_PORT}`));
 
-// ---------------------------------------------------------
-// 2. CONFIGURACIÓN DE LA VENTANA (Electron)
-// ---------------------------------------------------------
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
-
 let mainWindow;
 
 function createWindow() {
   mainWindow = new BrowserWindow({
-    width: 1280,
-    height: 800,
-    title: "Sistema DIDECO",
+    width: 1280, height: 800,
     webPreferences: {
-      nodeIntegration: true,
-      contextIsolation: false,
-      webSecurity: false,
-      allowRunningInsecureContent: true 
+      nodeIntegration: true, contextIsolation: false, webSecurity: false, allowRunningInsecureContent: true 
     },
   });
-
   const isDev = process.env.NODE_ENV === 'development' || process.env.VITE_DEV_SERVER_URL;
-
-  if (isDev) {
-    mainWindow.loadURL('http://localhost:5173');
-  } else {
-    mainWindow.loadFile(path.join(__dirname, '../dist/index.html'));
-  }
+  if (isDev) mainWindow.loadURL('http://localhost:5173');
+  else mainWindow.loadFile(path.join(__dirname, '../dist/index.html'));
 }
 
 app.whenReady().then(createWindow);
+app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit(); });
 
-app.on('window-all-closed', () => {
-  if (process.platform !== 'darwin') app.quit();
-});
-
-// === LOGICA DE ENVIO DE CORREO ===
 ipcMain.handle('send-email', async (event, { to, subject, text }) => {
   const transporter = nodemailer.createTransport({
     service: 'gmail',
-    auth: {
-      user: 'informatica@munisanpedro.cl',
-      pass: 'yywg jhdy pkvp ytus' 
-    }
+    auth: { user: 'informatica@munisanpedro.cl', pass: 'yywg jhdy pkvp ytus' }
   });
-
-  const mailOptions = {
-    from: '"Soporte DIDECO" <informatica@munisanpedro.cl>',
-    to: to,
-    subject: subject,
-    text: text
-  };
-
   try {
-    await transporter.sendMail(mailOptions);
+    await transporter.sendMail({ from: 'DIDECO <informatica@munisanpedro.cl>', to, subject, text });
     return { success: true };
   } catch (error) {
     return { success: false, error: error.message };

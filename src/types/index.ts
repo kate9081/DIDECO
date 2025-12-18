@@ -15,7 +15,7 @@ export interface InventoryItem {
   stock: number;
   
   // Nuevos campos para Sincronización y Alertas
-  category?: number;       // Categoría para filtros
+  category?: number;       
   price?: number;          // Alias de purchasePrice para compatibilidad
   criticalStock?: number;  // Para saber cuándo alertar (rojo)
 }
